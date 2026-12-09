@@ -1,0 +1,45 @@
+# 단위 테스트(오프라인) + 실제 CVE 정확도 벤치마크(네트워크).
+# 벤치마크는 외부(OSV·npm·PyPI·GitHub) 상태가 바뀔 수 있어 매주 한 번도 돈다.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 0 * * 1"   # 매주 월요일 09:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit tests (python ${{ matrix.python }})
+    runs-on: ubuntu-22.04   # ubuntu-latest 에는 3.9 빌드가 없음
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: |
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          python -m unittest discover -s tests -v
+
+  benchmark:
+    name: accuracy benchmark (real CVEs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 실제 수정 코드가 몇 위에 오는지
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/live/benchmark.py

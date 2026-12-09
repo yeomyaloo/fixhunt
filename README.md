@@ -1,6 +1,20 @@
 # fixhunt
 
+[![ci](https://github.com/yeomyaloo/fixhunt/actions/workflows/ci.yml/badge.svg)](https://github.com/yeomyaloo/fixhunt/actions/workflows/ci.yml)
+
 오픈소스 **보안 패치 디프 분석**을 Claude 대화 안에서 하는 MCP 서버와 스킬입니다.
+
+**정확도 벤치마크:** 푸시할 때와 매주 한 번, GitHub Actions가 실제 CVE 7건의 수정 전후 코드를 받아 실제 수정 파일(정답)이 점수 순위 몇 위에 오는지 확인합니다 (`tests/live/benchmark.py`). 결과 표는 [Actions](https://github.com/yeomyaloo/fixhunt/actions/workflows/ci.yml) 실행마다 Summary에 남습니다.
+
+| 사례 | 방식 | 정답 순위 |
+|---|---|---|
+| minimist CVE-2021-44906 | npm 패키지 비교 / git 부분 복제 / GitHub API | 셋 다 1위 |
+| urllib3 CVE-2023-43804 | PyPI 패키지 비교 | 1위 |
+| Jinja2 CVE-2024-22195 | PyPI 패키지 비교 (30파일·hunk 51) | 1위 |
+| Text4Shell CVE-2022-42889 | 수정 커밋 + focus `script\|dns\|url` | 3위 |
+| requests CVE-2023-32681 | PyPI 패키지 비교 | 3위 — 변경 로그와 테스트가 앞섬 (약점) |
+
+권고 조회(CVE → GHSA 별칭 → 패키지·수정 버전·수정 커밋)도 3건 함께 확인합니다. 순위는 2026-12 기준이며, 사례별 통과 기준(1·3·5위 안)은 돌리기 전에 정했습니다.
 
 **바로 써보기 (설치 없음):** https://yeomyaloo.github.io/fixhunt/ — CVE·GHSA ID를 넣으면 OSV 권고를 조회하고, 수정 커밋이나 수정 직전·직후 패키지 버전을 비교해 보안 수정일 가능성이 높은 hunk부터 보여 줍니다. fixhunt 코드가 브라우저 안(Pyodide)에서 돌고, 조회는 브라우저에서 OSV·npm·PyPI·GitHub API로 바로 갑니다(중간 서버 없음). 받은 코드는 실행하지 않고 읽기만 합니다.
 - 데모의 한계: Maven Central은 브라우저 호출(CORS)을 막아 Maven 패키지 비교는 안 됩니다(수정 커밋으로는 가능). GitHub API는 비인증 시간당 60회까지입니다. 파일 전체 읽기·grep·발견 기록·보고서는 MCP 서버판에서 Claude와 함께 씁니다.
