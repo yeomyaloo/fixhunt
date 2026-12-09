@@ -170,6 +170,26 @@ class FixhuntTest(unittest.TestCase):
         self.assertGreater(s, 5)
         self.assertTrue(any("경로" in r for r in reasons))
 
+    def test_narrowed_condition_and_credentials(self):
+        # 조건 강화 + 자격 증명 (requests CVE-2023-32681 형태): 변경 로그보다 앞서야 함
+        fix = ["         username, password = None, None",
+               "-        if username and password:",
+               "+        if not scheme.startswith('https') and username and password:",
+               '             headers["Proxy-Authorization"] = _basic_auth_str(username, password)']
+        s, reasons = score.score_hunk(fix, "code")
+        self.assertTrue(any("조건 추가" in r for r in reasons))
+        self.assertTrue(any("자격 증명" in r for r in reasons))
+        self.assertFalse(any("경로" in r for r in reasons))   # 파이썬 startswith 는 경로 검사로 보지 않음
+        log = ["+**Security**", "+- Proxy-Authorization header leaked to destination; credentials exposure (CVE-2023-32681)",
+               "+  users with proxy password in URL should rotate credentials"]
+        self.assertGreater(s, score.score_hunk(log, "changelog")[0])
+        # Java·JS 의 startsWith 경로 접두사 검사는 그대로 인정
+        _, r2 = score.score_hunk(["+    if (!resolved.startsWith(base)) throw new Error('escape')"], "code")
+        self.assertTrue(any("경로" in r for r in r2))
+        # 조건이 완전히 바뀐 경우는 '조건 추가' 아님
+        _, r3 = score.score_hunk(["-    if a:", "+    if b:"], "code")
+        self.assertFalse(any("조건 추가" in r for r in r3))
+
     def test_mcp_stdio(self):
         msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
