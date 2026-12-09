@@ -71,7 +71,7 @@ def score_hunk(lines, file_kind):
         score *= (40.0 / size) ** 0.5
         if size > 120:
             reasons.append("큰 변경 (%d줄) — 새 기능·리팩터링일 수 있음" % size)
-    mult = {"code": 1.0, "build": 0.5, "changelog": 0.8, "test": 0.4, "doc": 0.2, "generated": 0.3}.get(file_kind, 1.0)
+    mult = KIND_WEIGHT.get(file_kind, 1.0)
     if mult != 1.0 and score:
         reasons.append("%s 파일 (가중치 %.1f)" % (file_kind, mult))
     return round(score * mult, 1), reasons
@@ -102,10 +102,14 @@ def file_kind(path):
 HINT_RE = re.compile(r"secur|vulnerab|CVE-\d{4}-\d+|GHSA-[a-z0-9-]+|xss|injection|travers|prototype pollution|ReDoS|denial of service|bypass|sanitiz|escap", re.I)
 
 
-def focus_score(lines, focus_rx):
-    """분석자가 준 키워드(예: 권고문에 나온 기능 이름)가 바뀐 코드 줄에 몇 번 나오는지."""
+KIND_WEIGHT = {"code": 1.0, "build": 0.5, "changelog": 0.8, "test": 0.4, "doc": 0.2, "generated": 0.3}
+
+
+def focus_score(lines, focus_rx, file_kind="code"):
+    """분석자가 준 키워드(예: 권고문에 나온 기능 이름)가 바뀐 코드 줄에 몇 번 나오는지.
+    테스트·문서에서 키워드가 많이 나와도 실제 수정 코드보다 앞서지 않게 파일 종류 가중치를 곱한다."""
     n = sum(1 for l in lines if l[:1] in "+-" and not COMMENT.match(l[1:]) and focus_rx.search(l[1:]))
-    return min(n, 10) * 2.0
+    return round(min(n, 10) * 2.0 * KIND_WEIGHT.get(file_kind, 1.0), 1)
 
 
 def changelog_hints(lines):

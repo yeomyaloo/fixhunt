@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fixhunt · 보안 패치 디프 데모</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="status" class="banner">데모 준비 중… Python 실행기(Pyodide, 약 10MB)를 받고 있습니다.</div>
+<header>
+  <h1>fixhunt</h1>
+  <span class="sub">CVE 하나로 수정 전후 코드를 받아, 보안 수정일 가능성이 높은 변경부터 보여 줍니다</span>
+</header>
+<main>
+  <section class="card">
+    <form id="advForm" class="row">
+      <input id="vid" placeholder="CVE · GHSA · PYSEC ID (예: CVE-2021-44906)" required>
+      <button>권고 조회</button>
+    </form>
+    <p class="muted small">예시:
+      <a href="#" data-ex="CVE-2021-44906">minimist 프로토타입 오염</a> ·
+      <a href="#" data-ex="CVE-2022-42889" data-gh="apache/commons-text|b9b40b903e2d1f9935039803c9852439576780ea||script|dns|url">Text4Shell (commons-text, 수정 커밋)</a> ·
+      <a href="#" data-ex="CVE-2023-32681">requests 프록시 인증 노출</a>
+    </p>
+    <div id="adv"></div>
+  </section>
+  <section class="card">
+    <h2>직접 비교</h2>
+    <form id="pkgForm" class="row">
+      <select id="eco"><option>npm</option><option>PyPI</option></select>
+      <input id="pkg" placeholder="패키지 (예: minimist)" required>
+      <input id="vold" placeholder="이전 버전" required>
+      <input id="vnew" placeholder="수정 버전" required>
+      <button>패키지 비교</button>
+    </form>
+    <form id="ghForm" class="row">
+      <input id="repo" placeholder="GitHub owner/name" required>
+      <input id="commit" placeholder="수정 커밋 SHA (또는 새 태그)" required>
+      <input id="base" placeholder="이전 태그 (비우면 커밋 하나)">
+      <button>GitHub 비교</button>
+    </form>
+  </section>
+  <section id="result"></section>
+</main>
+<footer class="muted small">
+  분석 대상 코드는 내려받아 브라우저 메모리에서 읽기만 하며 실행하지 않습니다. 조회는 브라우저에서
+  OSV·npm·PyPI·GitHub API 로 바로 갑니다(중간 서버 없음). 점수는 휴리스틱이라 판단은 사람이 하세요.
+  전체 기능(파일 읽기·grep·발견 기록·보고서)은 <a href="https://github.com/yeomyaloo/fixhunt">MCP 서버</a>로 Claude 와 함께 씁니다.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

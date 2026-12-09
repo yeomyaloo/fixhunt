@@ -40,6 +40,8 @@ def sides_for(spec):
 def side(diff, which):
     """저장된 diff 의 old/new 쪽을 다시 연다 (캐시 사용)."""
     spec = dict(diff["spec"])
+    if spec["type"] == "github":
+        raise ValueError("GitHub API 로 만든 디프는 전체 파일을 읽을 수 없음 — fh_diff_git 으로 다시 만드세요")
     if spec["type"] == "git":
         repo = fetch.git_repo(spec["repo"])
         c = spec["old_commit"] if which == "old" else spec["new_commit"]
@@ -123,11 +125,21 @@ def parse_unified(text):
 
 # ------------------------------------------------------------------ 만들기
 def build(spec, title=None):
+    if spec["type"] == "github":
+        # git clone 없이 GitHub API 의 디프만 받는다 (가볍지만 전체 파일 읽기·grep 은 불가)
+        text = fetch.github_diff(spec["repo"], spec["new"], spec.get("old"))
+        old_label = "%s@%s" % (spec["repo"], spec["old"] if spec.get("old") else spec["new"][:12] + "^")
+        new_label = "%s@%s" % (spec["repo"], spec["new"][:12])
+        return _build_from_unified(spec, title, text, [], [], old_label, new_label)
     old, new, fetch_skipped = sides_for(spec)
     if isinstance(old, GitSide):
         text, skipped = _git_unified(old, new)
     else:
         text, skipped = _dir_unified(old, new)
+    return _build_from_unified(spec, title, text, skipped, fetch_skipped, old.label, new.label)
+
+
+def _build_from_unified(spec, title, text, skipped, fetch_skipped, old_label, new_label):
     files, hunks, hints = [], [], []
     n = 0
     for f in parse_unified(text):
@@ -157,12 +169,12 @@ def build(spec, title=None):
         files.append(entry)
     for e in files:
         e["max_score"] = max([h["score"] for h in hunks if h["file"] == e["path"]] or [0])
-    title = title or "%s → %s" % (old.label, new.label)
+    title = title or "%s → %s" % (old_label, new_label)
     raw_id = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "diff"
     digest = hashlib.sha1(repr(sorted((k, str(v)) for k, v in spec.items())).encode()).hexdigest()[:8]
     d = {"id": "%s-%s" % (raw_id, digest), "title": title, "spec": spec,
          "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-         "old": old.label, "new": new.label,
+         "old": old_label, "new": new_label,
          "stats": {"files": len(files), "hunks": len(hunks),
                    "added": sum(f["added"] for f in files), "removed": sum(f["removed"] for f in files),
                    "by_kind": _count(f["kind"] for f in files)},
@@ -185,7 +197,7 @@ def rank(d, focus=None, min_score=0.0):
     out = []
     for h in d["hunks"]:
         if rx:
-            bonus = focus_score(h["lines"], rx)
+            bonus = focus_score(h["lines"], rx, h["kind"])
             if bonus:
                 h = dict(h, score=round(h["score"] + bonus, 1), reasons=h["reasons"] + ["focus '%s' 일치" % focus])
         if h["score"] >= min_score:

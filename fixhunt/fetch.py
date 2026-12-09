@@ -228,6 +228,23 @@ def package_source(ecosystem, name, version):
     return _strip_single_root(dest), skipped
 
 
+# ------------------------------------------------------------------ GitHub API 디프 (clone 없이)
+GH_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+def github_diff(repo, new, old=None):
+    """GitHub API 로 커밋 하나(부모 대비) 또는 old...new 비교의 unified diff 를 받는다. 비인증 시간당 60회."""
+    repo = re.sub(r"^https://github\.com/|\.git$|/$", "", repo.strip())
+    if not GH_REPO_RE.match(repo):
+        raise ValueError("GitHub 저장소는 owner/name 형식: %s" % repo)
+    for r in (new, old):
+        if r is not None and not re.match(r"^[A-Za-z0-9._/+-]{1,200}$", r):
+            raise ValueError("ref 형식이 아님: %s" % r)
+    base = "https://api.github.com/repos/%s/" % repo
+    url = base + ("compare/%s...%s" % (old, new) if old else "commits/%s" % new)
+    return http(url, accept="application/vnd.github.diff").decode("utf-8", "replace")
+
+
 # ------------------------------------------------------------------ git
 REPO_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._~/-]+$")
 REF_RE = re.compile(r"^[A-Za-z0-9._/+-]{1,200}$")

@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, "Malgun Gothic", sans-serif; color: #1d2330; background: #f5f6f8; }
+header { padding: 14px 20px; background: #fff; border-bottom: 1px solid #e3e6ea; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+h1 { margin: 0; font-size: 20px; } h2 { font-size: 15px; margin: 0 0 8px; }
+.sub, .muted { color: #687083; } .small { font-size: 12px; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.card { background: #fff; border: 1px solid #e3e6ea; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.row input { flex: 1 1 160px; } input, select, button { font: inherit; padding: 6px 10px; border: 1px solid #cfd4db; border-radius: 6px; }
+button { background: #2457d6; color: #fff; border-color: #2457d6; cursor: pointer; } button:disabled { opacity: .5; cursor: wait; }
+button.ghost { background: #fff; color: #2457d6; }
+.banner { background: #fff7e0; color: #6b4e00; border-bottom: 1px solid #f0d890; padding: 8px 20px; font-size: 13px; }
+.banner.err { background: #fde8e8; color: #8a1c1c; border-color: #f3b4b4; }
+.adv h3 { margin: 10px 0 4px; font-size: 15px; } .adv ul { margin: 4px 0; padding-left: 18px; }
+.err { color: #b42318; white-space: pre-wrap; }
+.stats { margin: 6px 0 10px; }
+.hunk { border: 1px solid #e3e6ea; border-radius: 8px; margin: 10px 0; overflow: hidden; background: #fff; }
+.hunk .hd { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: #f7f8fa; border-bottom: 1px solid #e3e6ea; flex-wrap: wrap; }
+.score { font-weight: 700; min-width: 42px; text-align: center; border-radius: 6px; padding: 1px 6px; background: #eef2ff; color: #2457d6; }
+.score.hi { background: #fde8e8; color: #b42318; }
+.file { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.reasons { font-size: 12px; color: #687083; }
+pre.code { margin: 0; padding: 6px 0; font: 12px/1.45 ui-monospace, Consolas, monospace; overflow-x: auto; }
+pre.code span { display: block; padding: 0 10px; white-space: pre; }
+pre.code .a { background: #e8f7ec; } pre.code .d { background: #fdecec; }
+footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 24px; }
