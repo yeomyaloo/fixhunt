@@ -1,13 +1,27 @@
 {
   "name": "fixhunt",
-  "displayName": "fixhunt: security patch diffing in chat",
-  "version": "0.1.0",
-  "description": "Analyze open-source security patches: diff two npm/PyPI/Maven versions or a git fix commit, rank hunks by security relevance, explain CVE root causes, hunt incomplete fixes and variants, and find silent security fixes. Python 3.8+ stdlib and git only.",
-  "author": { "name": "hwiju yeom", "url": "https://github.com/yeomyaloo" },
+  "displayName": "fixhunt: 대화로 하는 보안 패치 디프 분석",
+  "version": "0.2.0",
+  "description": "오픈소스 보안 패치를 분석합니다. npm·PyPI·Maven 두 버전이나 git 수정 커밋을 디프해 보안 수정일 가능성이 높은 hunk부터 보여 주고, Claude가 CVE 근본 원인 설명, 불완전 패치·변종 찾기, 권고 없이 고친 보안 수정 찾기를 합니다. Python 3.9+ 표준 라이브러리와 git만 사용.",
+  "author": {
+    "name": "hwiju yeom",
+    "url": "https://github.com/yeomyaloo"
+  },
   "homepage": "https://github.com/yeomyaloo/fixhunt",
   "repository": "https://github.com/yeomyaloo/fixhunt",
-  "keywords": ["security", "patch-diff", "cve", "1-day", "variant-analysis", "supply-chain", "mcp"],
+  "keywords": [
+    "security",
+    "patch-diff",
+    "cve",
+    "1-day",
+    "variant-analysis",
+    "supply-chain",
+    "mcp"
+  ],
   "mcpServers": {
-    "fixhunt": { "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/server.py"] }
-  }
+    "fixhunt": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/mcp/run"
+    }
+  },
+  "license": "MIT"
 }

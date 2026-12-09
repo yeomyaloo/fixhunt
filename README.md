@@ -25,11 +25,11 @@
 ```bash
 /plugin marketplace add yeomyaloo/fixhunt
 /plugin install fixhunt@fixhunt
-# 또는 MCP 서버만
-claude mcp add fixhunt -- python3 /path/to/fixhunt/mcp/server.py
+# 또는 MCP 서버만 (git clone https://github.com/yeomyaloo/fixhunt 후)
+claude mcp add fixhunt -- /path/to/fixhunt/mcp/run
 ```
 
-Windows에서는 `python3`가 스토어 바로가기일 수 있습니다. 그럴 때는 `python` 실행 파일의 전체 경로로 등록하세요.
+`mcp/run`(Windows는 `mcp/run.cmd`)이 동작하는 Python 3을 찾아 서버를 띄웁니다. Windows의 `python3` 스토어 바로가기는 건너뜁니다. Windows 10 + Claude Code 2.1에서 플러그인 설치 후 `claude mcp list`가 Connected로 나오는 것을 확인했습니다.
 
 대화 예시:
 > CVE-2021-44906 패치 분석하고, 우회할 수 있는 경로가 남아 있는지 봐 줘
@@ -106,3 +106,7 @@ python3 tests/live/benchmark.py              # 네트워크 필요: 실제 CVE �
 - 바이너리 패치 디프는 지원하지 않습니다. 그쪽은 BinDiff나 Ghidra 계열 도구의 영역입니다.
 - 지원하는 레지스트리는 npm, PyPI, Maven입니다. 그 밖의 생태계는 git 저장소로 분석하세요.
 - hunk 점수는 언어와 무관한 휴리스틱이라, 도메인 용어(예: 문자열 라이브러리의 `escape`)가 잡음이 될 수 있습니다.
+
+## 라이선스
+
+[MIT](LICENSE)

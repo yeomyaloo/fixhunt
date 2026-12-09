@@ -1,9 +1,16 @@
 {
   "name": "fixhunt",
-  "owner": { "name": "hwiju yeom", "url": "https://github.com/yeomyaloo" },
-  "description": "fixhunt: security patch diffing (MCP server + skill)",
+  "owner": {
+    "name": "hwiju yeom",
+    "url": "https://github.com/yeomyaloo"
+  },
+  "description": "fixhunt: 보안 패치 디프 분석 (MCP 서버 + 스킬)",
   "plugins": [
-    { "name": "fixhunt", "source": "./",
-      "description": "Diff security patches, explain CVE root causes, hunt incomplete fixes, variants and silent fixes." }
+    {
+      "name": "fixhunt",
+      "source": "./",
+      "description": "보안 패치 디프 분석: 두 버전·수정 커밋 디프, 보안 관련 hunk 순위, CVE 원인·불완전 패치·몰래 고친 수정 찾기.",
+      "version": "0.2.0"
+    }
   ]
 }
