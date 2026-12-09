@@ -7,7 +7,7 @@ import re
 
 # (이름, 정규식, 추가된 줄 가중치, 삭제된 줄 가중치)
 SIGNALS = [
-    ("경로 정규화·이탈 방지", r"\.\.[/\\]|['\"`]\.\.['\"`]|normali[sz]e|canonical|realpath|getCanonicalPath|path\.resolve|abspath|commonpath|startsWith\(|zip.?slip|traversal", 3, 1),
+    ("경로 정규화·이탈 방지", r"\.\.[/\\]|['\"`]\.\.['\"`]|normali[sz]e|canonical|realpath|getCanonicalPath|path\.resolve|abspath|commonpath|(?-i:startsWith)\(|zip.?slip|traversal", 3, 1),
     ("입력 검증·이스케이프", r"saniti[sz]|escape|encodeURI|htmlspecialchars|quote\(|validat|allow.?list|white.?list|deny.?list|black.?list", 3, 1),
     ("인증·인가", r"authori[sz]|authenticat|permission|isAdmin|hasRole|has_perm|@PreAuthorize|@Secured|access.?control|forbidden|unauthori[sz]ed|\b40[13]\b", 3, 1),
     ("CSRF·세션·토큰", r"csrf|xsrf|same.?site|session.?(id|fixation|cookie)|nonce|\bjwt\b|bearer|access.?token|verifySignature|signature.?verif", 2, 1),
@@ -18,13 +18,15 @@ SIGNALS = [
     ("코드 평가", r"\beval\(|new Function\(|vm\.run|ScriptEngine|SpEL|parseExpression|template\.render|__import__", 2, 3),
     ("프로토타입 오염", r"__proto__|constructor\.prototype|\bprototype\b|hasOwnProperty|Object\.create\(null\)|isPrototypePolluted", 4, 1),
     ("XML 외부 엔티티", r"DOCTYPE|external.?(general|parameter)?.?entit|FEATURE_SECURE_PROCESSING|disallow-doctype|resolve_entities|XMLInputFactory|DocumentBuilderFactory", 3, 1),
+    ("자격 증명·민감 헤더", r"\bProxy-Authorization\b|\bAuthorization\b|\bSet-Cookie\b|\bCookie\b|\bpassword\b|\bpasswd\b|credential|\bsecret\b|api.?key|private.?key", 3, 1),
+    ("전송 보안·스킴 확인", r"startswith\(\s*['\"]https|\bscheme\b|\bhttps?://|\btls\b|\bssl\b|verify\s*=|cert(ificate)?.?(verif|valid)|hostname.?verif", 2, 1),
     ("SSRF·리다이렉트", r"redirect|ssrf|isPrivate|loopback|169\.254|localhost|allowed.?hosts?|url\.parse|new URL\(|getHost\(", 2, 1),
     ("크기·횟수 제한 (DoS)", r"max(imum)?[_A-Z]?(size|length|depth|count|bytes|items)|limit|too (large|long|many)|overflow|recursion|timeout", 2, 0),
     ("정규식 (ReDoS)", r"RegExp\(|re\.compile|Pattern\.compile|regex", 1, 1),
     ("암호", r"\bmd5\b|\bsha1\b|\bDES\b|\bECB\b|SecureRandom|Math\.random|random\.random|secrets\.|crypto\.random|\bIV\b|padding", 2, 2),
     ("HTML·XSS", r"innerHTML|dangerouslySetInnerHTML|\|\s*safe\b|mark_safe|v-html|html\(|textContent|createTextNode", 2, 2),
     ("기본값 변경·기능 제한", r"\bDEFAULT_[A-Z_]+|default.?(lookups?|enabled|disabled|config|settings)|opt.?in\b|\bdisabl\w*|System\.getProperty|feature.?flag|insecure", 2, 1),
-    ("보안 용어", r"security|vulnerab|\bCVE-\d|GHSA-|exploit|malicious|attack|inject|unsafe|untrusted", 2, 1),
+    ("보안 용어", r"security|vulnerab|\bCVE-\d|GHSA-|exploit|malicious|attack|inject|unsafe|untrusted|\bleak|expos(e|ure)", 2, 1),
 ]
 COMPILED = [(n, re.compile(rx, re.I), a, d) for n, rx, a, d in SIGNALS]
 # 주석·문서 줄: *, /*, //, #(전처리기 제외), <!--, --, 삼중 따옴표
@@ -32,6 +34,15 @@ COMMENT = re.compile(r"^\s*(\*|/\*|//|#(?!include|define|if)|<!--|--\s|\"\"\"|''
 TERMS_ONLY = "보안 용어"
 GUARD = re.compile(r"^\s*(if|elif|else if|unless|guard|when)\b.*|^\s*(assert|require|check|precondition)\w*\(", re.I)
 BAIL = re.compile(r"\b(throw|raise|return|abort|reject|deny|exit|panic|continue|break)\b|res\.status\(4|HttpStatus\.(FORBIDDEN|BAD_REQUEST|UNAUTHORIZED)", re.I)
+
+
+COND_RE = re.compile(r"^\s*(?:if|elif|else if|while|unless)\s*\(?(.*?)\)?\s*[:{]?\s*$", re.I)
+
+
+def _cond(line):
+    """조건문이면 조건 부분(공백 정리)만, 아니면 None."""
+    m = COND_RE.match(line)
+    return " ".join(m.group(1).split()) if m and m.group(1).strip() else None
 
 
 def score_hunk(lines, file_kind):
@@ -58,6 +69,15 @@ def score_hunk(lines, file_kind):
     if guards:
         score += 3 * min(guards, 3)
         reasons.append("거부·중단하는 조건문 추가 %d개" % guards)
+    # 조건 강화: 지워진 조건문을 그대로 품으면서 조건이 더 붙은 조건문 (예: if a: → if not https and a:)
+    narrowed = 0
+    for r in removed:
+        rc = _cond(r)
+        if rc and any(_cond(a) and rc in _cond(a) and _cond(a) != rc for a in added):
+            narrowed += 1
+    if narrowed:
+        score += 3 * min(narrowed, 2)
+        reasons.append("기존 조건문에 조건 추가 %d개" % narrowed)
     # 작고 집중된 변경일수록 수정 패치일 가능성이 높다; 거대한 리팩터링은 깎는다
     size = len(added) + len(removed)
     if not size and (added_all or removed_all):
@@ -102,7 +122,8 @@ def file_kind(path):
 HINT_RE = re.compile(r"secur|vulnerab|CVE-\d{4}-\d+|GHSA-[a-z0-9-]+|xss|injection|travers|prototype pollution|ReDoS|denial of service|bypass|sanitiz|escap", re.I)
 
 
-KIND_WEIGHT = {"code": 1.0, "build": 0.5, "changelog": 0.8, "test": 0.4, "doc": 0.2, "generated": 0.3}
+# 변경 로그는 수정 사실을 알려 주는 힌트(changelog_hints 로 따로 보여 줌)이지 수정 코드가 아니라서 코드보다 낮게
+KIND_WEIGHT = {"code": 1.0, "build": 0.5, "changelog": 0.3, "test": 0.4, "doc": 0.2, "generated": 0.3}
 
 
 def focus_score(lines, focus_rx, file_kind="code"):

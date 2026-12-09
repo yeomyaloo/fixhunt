@@ -33,7 +33,7 @@ CASES = [
      "script|dns|url", r"^src/main/", 5),
     ("requests 프록시 인증 헤더 노출 · 패키지 비교", "CVE-2023-32681",
      {"type": "package", "ecosystem": "PyPI", "name": "requests", "old": "2.30.0", "new": "2.31.0"},
-     None, r"(^|/)requests/sessions\.py$", 3),
+     None, r"(^|/)requests/sessions\.py$", 1),
     ("urllib3 리다이렉트 시 Cookie 유지 · 패키지 비교", "CVE-2023-43804",
      {"type": "package", "ecosystem": "PyPI", "name": "urllib3", "old": "2.0.5", "new": "2.0.6"},
      None, r"(^|/)urllib3/(util/retry|_base_connection|poolmanager)\.py$", 5),
