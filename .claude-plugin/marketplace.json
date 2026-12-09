@@ -1,0 +1,9 @@
+{
+  "name": "fixhunt",
+  "owner": { "name": "hwiju yeom", "url": "https://github.com/yeomyaloo" },
+  "description": "fixhunt: security patch diffing (MCP server + skill)",
+  "plugins": [
+    { "name": "fixhunt", "source": "./",
+      "description": "Diff security patches, explain CVE root causes, hunt incomplete fixes, variants and silent fixes." }
+  ]
+}

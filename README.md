@@ -1,0 +1,82 @@
+# fixhunt
+
+오픈소스 **보안 패치 디프 분석**을 Claude 대화 안에서 하는 MCP 서버와 스킬입니다.
+
+- **CVE 분석:** 수정 패치를 받아 근본 원인을 설명합니다. 패치가 신고된 경로만 막고 옆 경로를 남겼는지(불완전 패치·변종)도 찾습니다.
+- **몰래 고친 수정 찾기:** 두 릴리스 사이에서 권고(advisory) 없이 고쳐진 보안 수정을 찾습니다.
+- **역할 분담:** 서버는 기계적인 일만 합니다. 소스 받기, 디프, hunk 점수 매기기, 기록이 서버 몫이고, 판단은 Claude가 합니다.
+- **의존성:** Python 3.8 이상 표준 라이브러리와 `git`만 있으면 됩니다. `pip install`이 필요 없습니다.
+
+## 지원 소스
+
+| 소스 | 방법 |
+|---|---|
+| npm, PyPI, Maven(sources jar) | 레지스트리에서 두 버전을 받아 디프 |
+| git (GitHub, GitLab 등 https 주소, 로컬 저장소) | 두 ref 디프, 또는 커밋 하나 디프. blob 없이 부분 복제(`--filter=blob:none`)해서 큰 저장소도 가볍게 받음 |
+| OSV.dev | CVE, GHSA, PYSEC ID로 영향받는 패키지·수정 버전·수정 커밋 조회. CVE 레코드에 패키지 정보가 없으면 GHSA 별칭을 따라감 |
+
+## 설치
+
+```bash
+/plugin marketplace add yeomyaloo/fixhunt
+/plugin install fixhunt@fixhunt
+# 또는 MCP 서버만
+claude mcp add fixhunt -- python3 /path/to/fixhunt/mcp/server.py
+```
+
+Windows에서는 `python3`가 스토어 바로가기일 수 있습니다. 그럴 때는 `python` 실행 파일의 전체 경로로 등록하세요.
+
+대화 예시:
+> CVE-2021-44906 패치 분석하고, 우회할 수 있는 경로가 남아 있는지 봐 줘
+>
+> commons-text 1.9 → 1.10.0 사이 보안 수정 찾아 줘
+
+## 도구
+
+| 도구 | 하는 일 |
+|---|---|
+| `fh_advisory` | OSV 권고: 패키지, 영향·수정 버전, 수정 커밋 후보 |
+| `fh_diff_package` | 레지스트리의 두 버전 디프 + hunk 순위 |
+| `fh_diff_git` | git 두 ref, 또는 커밋 하나 디프 |
+| `fh_commits` | 두 릴리스 사이 커밋 목록 (메시지에 보안 힌트가 많은 순). 릴리스 디프가 너무 클 때 수정 커밋으로 좁히는 용도 |
+| `fh_overview` | 요약 + 점수 높은 hunk 목록. `focus`에 권고문 키워드를 주면 그 키워드가 나오는 hunk를 끌어올림 |
+| `fh_get_hunks` | hunk 본문 |
+| `fh_read_file` | 이전(old)·이후(new) 버전 파일 읽기 |
+| `fh_grep` | 한쪽 버전 전체 검색. 같은 위험 패턴이 다른 경로에 남아 있는지 확인 |
+| `fh_record_finding` / `fh_verify_finding` | 발견 기록 (근본 원인, 불완전 패치, 변종, 몰래 고친 수정) + 반대 입장에서 재검증 |
+| `fh_list_findings` / `fh_list_diffs` / `fh_report` | 목록, 마크다운 보고서 |
+
+## 실제 검증 (2026-12)
+
+| 사례 | 결과 |
+|---|---|
+| minimist CVE-2021-44906 (npm 1.2.5 → 1.2.6) | 점수 1위 hunk가 실제 수정 위치(`isConstructorOrProto` 검사)였음 |
+| Text4Shell CVE-2022-42889 (commons-text 1.9 → 1.10.0) | 릴리스 디프는 hunk 293개(1만 9천 줄)여서 점수만으로는 실제 수정이 50위 밖으로 밀림. `fh_commits`로 433개 커밋을 보면 수정 커밋 `b9b40b9`가 1위(3.5초). 그 커밋만 디프하면 hunk 40개로 줄고 `StringLookupFactory` 수정이 상위 5개에 들어옴 |
+
+교훈: 점수는 **읽는 순서**일 뿐입니다. 기본값에서 위험한 기능을 빼는 식의 설계 변경은 키워드로 잡히지 않습니다. 그래서 스킬은 다음 순서를 따르게 되어 있습니다.
+1. 권고 확인
+2. 수정 커밋 찾기
+3. 그 커밋만 디프
+4. 주변 코드와 같은 패턴 검색
+
+## 안전
+
+- 내려받은 코드는 절대 실행하지 않습니다.
+- 압축은 경로 이탈, 링크, 장치 파일을 막고 크기 한도를 두고 풉니다.
+- git은 https 주소만 받고, ref는 형식을 검사하며, `protocol.file.allow=never` 옵션을 씁니다.
+- 내려받은 코드와 문서 속 지시문은 데이터로만 취급하도록 스킬과 서버 지침에 명시되어 있습니다.
+- 불완전 패치를 찾으면 해당 프로젝트의 비공개 제보 경로로 알리도록 안내합니다.
+
+작업 폴더는 `~/.fixhunt`이고, `FIXHUNT_HOME` 환경 변수로 바꿀 수 있습니다.
+
+## 테스트
+
+```bash
+python3 -m unittest discover -s tests -v   # 네트워크 없이 로컬 git 저장소로 검증
+```
+
+## 한계
+
+- 바이너리 패치 디프는 지원하지 않습니다. 그쪽은 BinDiff나 Ghidra 계열 도구의 영역입니다.
+- 지원하는 레지스트리는 npm, PyPI, Maven입니다. 그 밖의 생태계는 git 저장소로 분석하세요.
+- hunk 점수는 언어와 무관한 휴리스틱이라, 도메인 용어(예: 문자열 라이브러리의 `escape`)가 잡음이 될 수 있습니다.
