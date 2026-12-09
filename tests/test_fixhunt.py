@@ -12,6 +12,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -213,6 +215,132 @@ class FixhuntTest(unittest.TestCase):
         self.assertIn("diff", json.loads(r[3]["result"]["content"][0]["text"])["hunks"][0])
         self.assertIn("open(base", json.loads(r[4]["result"]["content"][0]["text"])["content"])
         self.assertTrue(r[5]["result"]["isError"])  # 잘못된 정규식은 도구 오류로 돌려줌
+
+
+class ThreatModelTest(unittest.TestCase):
+    """docs/THREAT_MODEL.md 에서 찾은 문제의 재현 테스트."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = FixhuntTest.repo if hasattr(FixhuntTest, "repo") else make_repo()
+
+    def test_windows_unsafe_names_are_skipped_not_fatal(self):
+        # T-2: 'C:' 같은 드라이브 이름 조각은 다른 드라이브에서 풀 때 ntpath.join 이 경로를 바꿔 버리고,
+        # 장치 이름·끝 점/공백은 Windows 에서 압축 해제 전체를 실패시킨다
+        zb = io.BytesIO()
+        with zipfile.ZipFile(zb, "w") as zf:
+            for n in ("a/C:/x.txt", "a/aux.js", "a/.. /y.txt", "a/x.txt:ads", "a/ok.txt"):
+                zf.writestr(n, "x")
+        dest = os.path.join(TMP, "ewin")
+        skipped = fetch.extract(zb.getvalue(), dest, "zip")
+        self.assertEqual(len(skipped), 4)
+        found = [os.path.relpath(os.path.join(dp, f), dest) for dp, _, fs in os.walk(dest) for f in fs]
+        self.assertEqual(found, [os.path.join("a", "ok.txt")])
+        for n in ("a/C:/x", "C:x", "nul", "a/Com1.txt", "a/b.", "a/b "):
+            self.assertIsNone(fetch._safe_name(n), n)
+
+    def test_redirect_off_https_refused(self):
+        # T-1: https 로 시작해도 리다이렉트로 http 로 내려가면 받은 압축을 중간에서 바꿔칠 수 있다
+        h = fetch._HttpsOnlyRedirect()
+        req = urllib.request.Request("https://registry.npmjs.org/x/-/x-1.0.0.tgz")
+        with self.assertRaises(urllib.error.HTTPError):
+            h.redirect_request(req, None, 302, "Found", {}, "http://evil.example/x.tgz")
+        self.assertIsNotNone(h.redirect_request(req, None, 302, "Found", {}, "https://cdn.example/x.tgz"))
+
+    def test_package_digest_checked(self):
+        # T-1: 레지스트리가 알려 준 해시와 받은 파일이 다르면 쓰지 않는다
+        tgz = io.BytesIO()
+        with tarfile.open(fileobj=tgz, mode="w:gz") as tf:
+            ti = tarfile.TarInfo("package/index.js")
+            ti.size = 2
+            tf.addfile(ti, io.BytesIO(b"ok"))
+        data = tgz.getvalue()
+        import base64
+        import hashlib
+        good = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+        orig = fetch.http_json, fetch.http
+        try:
+            for integrity, ok in (("sha512-" + base64.b64encode(b"\0" * 64).decode(), False), (good, True)):
+                fetch.http_json = lambda url, payload=None: {"versions": {"1.0.0": {"dist": {
+                    "tarball": "https://registry.npmjs.org/dg/-/dg-1.0.0.tgz", "integrity": integrity}}}}
+                fetch.http = lambda url, data_=None, accept=None: data
+                shutil.rmtree(os.path.join(store.home(), "src"), ignore_errors=True)
+                if ok:
+                    root, _ = fetch.package_source("npm", "dg", "1.0.0")
+                    self.assertTrue(os.path.isfile(os.path.join(root, "index.js")))
+                else:
+                    with self.assertRaises(fetch.FetchError):
+                        fetch.package_source("npm", "dg", "1.0.0")
+        finally:
+            fetch.http_json, fetch.http = orig
+
+    def test_cache_dirs_do_not_collide_or_escape(self):
+        # T-3: '@a_b/c' 와 '@a/b_c' 가 같은 캐시 폴더를 쓰면 한쪽이 다른 쪽 소스로 바꿔칠 수 있고,
+        # 버전 '..' 은 캐시 상위 폴더를 가리킨다
+        a = fetch._cache_dir("npm", "@a_b/c", "1.0.0")
+        b = fetch._cache_dir("npm", "@a/b_c", "1.0.0")
+        self.assertNotEqual(a, b)
+        for name, ver in (("x", ".."), ("x", "."), ("..", "1.0.0"), (".x", "1.0.0")):
+            with self.assertRaises(ValueError):
+                fetch._resolve("npm", name, ver)
+
+    def test_checkout_does_not_run_filter_drivers(self):
+        # E-1: 받은 저장소의 .gitattributes 가 사용자 전역 설정의 필터(git-lfs 등)를 부르게 할 수 있다
+        repo = os.path.join(TMP, "filtered")
+        os.makedirs(repo)
+        sh(["git", "init", "-q", "-b", "main"], repo)
+        sh(["git", "config", "user.email", "t@example.com"], repo)
+        sh(["git", "config", "user.name", "t"], repo)
+        write(repo, {".gitattributes": "*.js filter=evil\n", "a.js": "1\n"})
+        sh(["git", "add", "-A"], repo)
+        sh(["git", "commit", "-q", "-m", "x"], repo)
+        home = os.path.join(TMP, "evilhome")
+        os.makedirs(home)
+        write(home, {".gitconfig": '[filter "evil"]\n\tclean = cat\n\tsmudge = false\n\trequired = true\n'})
+        saved = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}
+        os.environ["HOME"] = os.environ["USERPROFILE"] = home
+        try:
+            commit = fetch.git_ensure(repo, "main")
+            from fixhunt.sides import GitSide
+            hits, _ = GitSide(repo, commit, "x").grep("1")
+            self.assertEqual([h["path"] for h in hits], ["a.js"])
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_git_never_reads_mcp_stdin_or_prompts(self):
+        # D-2: git 이 MCP 의 stdin(JSON-RPC 통로)을 읽거나 자격 증명 창을 띄워 멈추면 안 된다
+        seen = {}
+        orig = subprocess.run
+
+        def fake(args, **kw):
+            seen.update(kw)
+            return orig(["git", "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        fetch.subprocess.run = fake
+        try:
+            fetch.git(["--version"])
+        finally:
+            fetch.subprocess.run = orig
+        self.assertEqual(seen.get("stdin"), subprocess.DEVNULL)
+        self.assertEqual(seen["env"].get("GIT_TERMINAL_PROMPT"), "0")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX 권한")
+    def test_store_is_private(self):
+        # I-1: 아직 제보하지 않은 불완전 패치 기록은 같은 PC 의 다른 사용자가 읽으면 안 된다
+        p = store.write_json(("findings", "perm-test.json"), [])
+        self.assertEqual(os.stat(p).st_mode & 0o077, 0)
+        self.assertEqual(os.stat(os.path.dirname(p)).st_mode & 0o077, 0)
+
+    def test_report_path_must_be_markdown(self):
+        # T-4: 받은 코드 속 지시문에 넘어간 호출이 ~/.bashrc 같은 파일을 덮어쓰지 못하게
+        d = diff.build({"type": "git", "repo": self.repo, "new": "v1.0.1"})
+        with self.assertRaises(ValueError):
+            report.write(d["id"], os.path.join(TMP, ".bashrc"))
+        out = report.write(d["id"], os.path.join(TMP, "r.md"))
+        self.assertTrue(os.path.isfile(out))
 
 
 def tearDownModule():

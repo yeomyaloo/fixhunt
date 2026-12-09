@@ -114,12 +114,9 @@ def t_findings(a):
 
 
 def t_report(a):
-    md = report.to_markdown(a["diff_id"])
     if a.get("out_path"):
-        with io.open(a["out_path"], "w", encoding="utf-8") as f:
-            f.write(md)
-        return {"written": os.path.abspath(a["out_path"])}
-    return md
+        return {"written": report.write(a["diff_id"], a["out_path"])}
+    return report.to_markdown(a["diff_id"])
 
 
 S = {"type": "string"}
@@ -166,7 +163,7 @@ TOOLS = [
      {"diff_id": S, "finding_id": S, "verdict": dict(S, enum=list(report.VERDICTS)), "note": S},
      ["diff_id", "finding_id", "verdict", "note"]),
     ("fh_list_findings", t_findings, "기록된 발견 목록.", {"diff_id": S}, ["diff_id"]),
-    ("fh_report", t_report, "마크다운 보고서 (out_path 주면 파일로).", {"diff_id": S, "out_path": S}, ["diff_id"]),
+    ("fh_report", t_report, "마크다운 보고서 (out_path 에 .md 경로를 주면 파일로).", {"diff_id": S, "out_path": S}, ["diff_id"]),
 ]
 HANDLERS = {n: f for n, f, _, _, _ in TOOLS}
 READ_ONLY = {"fh_advisory", "fh_commits", "fh_list_diffs", "fh_overview", "fh_get_hunks", "fh_read_file", "fh_grep", "fh_list_findings"}

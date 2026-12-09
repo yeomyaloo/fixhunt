@@ -1,8 +1,21 @@
 # -*- coding: utf-8 -*-
 """발견 기록과 마크다운 보고서."""
+import io
+import os
 import time
 
 from . import store
+
+
+def write(diff_id, out_path):
+    """보고서를 파일로 쓴다. .md 만 허용: 받은 코드 속 지시문에 넘어간 호출이 ~/.bashrc 같은 파일을
+    덮어쓰지 못하게 한다 (보고서 본문에는 그 코드의 글이 섞여 들어간다)."""
+    if not out_path.lower().endswith(".md"):
+        raise ValueError("out_path 는 .md 파일이어야 합니다: %s" % out_path)
+    out = os.path.abspath(os.path.expanduser(out_path))
+    with io.open(out, "w", encoding="utf-8") as f:
+        f.write(to_markdown(diff_id))
+    return out
 
 KINDS = {
     "root_cause": "근본 원인",

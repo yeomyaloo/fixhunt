@@ -3,6 +3,7 @@
 
 내려받은 것은 신뢰하지 않는다: 압축은 경로 이탈·링크·장치 파일·크기를 막으며 풀고, 절대 실행하지 않는다.
 """
+import base64
 import hashlib
 import io
 import json
@@ -28,6 +29,19 @@ class FetchError(Exception):
     pass
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """리다이렉트로 http 로 내려가지 않게 한다 (받은 압축을 중간에서 바꿔칠 수 있음)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise urllib.error.HTTPError(req.full_url, code, "https 가 아닌 곳으로 리다이렉트: %s" % newurl,
+                                         headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsOnlyRedirect)
+
+
 def http(url, data=None, accept="application/json"):
     if not url.startswith("https://"):
         raise FetchError("https 만 허용: %s" % url)
@@ -35,10 +49,10 @@ def http(url, data=None, accept="application/json"):
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        with _OPENER.open(req, timeout=TIMEOUT) as r:
             body = r.read(MAX_ARCHIVE + 1)
     except urllib.error.HTTPError as e:
-        raise FetchError("%s → HTTP %d" % (url, e.code))
+        raise FetchError("%s → HTTP %d%s" % (url, e.code, " (%s)" % e.msg if 300 <= e.code < 400 else ""))
     except urllib.error.URLError as e:
         raise FetchError("%s → %s" % (url, e.reason))
     if len(body) > MAX_ARCHIVE:
@@ -104,13 +118,23 @@ def advisory(vuln_id, _depth=0):
 
 
 # ------------------------------------------------------------------ 안전한 압축 해제
+WIN_DEVICE = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)", re.I)
+
+
 def _safe_name(name):
+    """압축 안 경로를 풀어도 되는 상대 경로로. 위험하면 None.
+
+    Windows 에서도 안전해야 한다: 'C:' 같은 조각은 다른 드라이브에서 풀 때 ntpath.join 이 경로를 그 드라이브로
+    바꿔 버리고, ':' 는 대체 데이터 스트림, 장치 이름(aux, nul…)과 끝 점·공백은 열기 자체가 실패한다."""
     name = name.replace("\\", "/")
-    if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+    if name.startswith("/"):
         return None
     parts = [p for p in name.split("/") if p not in ("", ".")]
-    if any(p == ".." for p in parts) or not parts:
+    if not parts:
         return None
+    for p in parts:
+        if p == ".." or ":" in p or WIN_DEVICE.match(p) or p[-1] in ". " or any(ord(c) < 32 for c in p):
+            return None
     return "/".join(parts)
 
 
@@ -126,7 +150,7 @@ def extract(data, dest, kind):
         nonlocal total, count
         safe = _safe_name(name)
         if safe is None:
-            skipped.append(name + " (경로 이탈)")
+            skipped.append(name + " (경로 이탈·풀 수 없는 이름)")
             return
         if size > MAX_FILE:
             skipped.append(name + " (파일 너무 큼)")
@@ -172,9 +196,10 @@ def _strip_single_root(d):
 
 
 # ------------------------------------------------------------------ 레지스트리
-NAME_RE = re.compile(r"^(@[a-z0-9._~-]+/)?[A-Za-z0-9._~-]{1,214}$")
-MAVEN_RE = re.compile(r"^[A-Za-z0-9._-]+:[A-Za-z0-9._-]+$")
-VER_RE = re.compile(r"^[A-Za-z0-9._+~-]{1,80}$")
+# 첫 글자는 영숫자: '.', '..' 이 경로 조각이 되지 않게
+NAME_RE = re.compile(r"^(@[a-z0-9][a-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]{0,213}$")
+MAVEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$")
+VER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,79}$")
 
 
 def _resolve(ecosystem, name, version):
@@ -188,7 +213,7 @@ def _resolve(ecosystem, name, version):
         v = (meta.get("versions") or {}).get(version)
         if not v:
             raise FetchError("npm %s 에 %s 버전 없음" % (name, version))
-        return v["dist"]["tarball"], "tgz"
+        return v["dist"]["tarball"], "tgz", _npm_digest(v["dist"])
     if eco == "pypi":
         if not NAME_RE.match(name):
             raise ValueError("PyPI 패키지 이름 형식이 아님")
@@ -198,29 +223,63 @@ def _resolve(ecosystem, name, version):
         wheel = [u for u in urls if u.get("packagetype") == "bdist_wheel"]
         if sdist:
             u = sdist[0]["url"]
-            return u, "zip" if u.endswith(".zip") else "tgz"
+            return u, "zip" if u.endswith(".zip") else "tgz", _pypi_digest(sdist[0])
         if wheel:
-            return wheel[0]["url"], "zip"
+            return wheel[0]["url"], "zip", _pypi_digest(wheel[0])
         raise FetchError("PyPI %s %s 에 받을 파일 없음" % (name, version))
     if eco == "maven":
         if not MAVEN_RE.match(name):
             raise ValueError("Maven 은 groupId:artifactId 형식")
         g, a = name.split(":")
         base = "https://repo1.maven.org/maven2/%s/%s/%s/" % (g.replace(".", "/"), a, version)
-        return base + "%s-%s-sources.jar" % (a, version), "zip"
+        return base + "%s-%s-sources.jar" % (a, version), "zip", None
     raise ValueError("지원하지 않는 생태계: %s (npm, PyPI, Maven, 또는 fh_diff_git)" % ecosystem)
+
+
+def _npm_digest(dist):
+    """npm dist 의 무결성 값 → (알고리즘, 기대 다이제스트 bytes)."""
+    for item in (dist.get("integrity") or "").split():
+        algo, _, b64 = item.partition("-")
+        if algo in ("sha512", "sha384", "sha256"):
+            return algo, base64.b64decode(b64)
+    if dist.get("shasum"):
+        return "sha1", bytes.fromhex(dist["shasum"])
+    return None
+
+
+def _pypi_digest(entry):
+    sha = (entry.get("digests") or {}).get("sha256")
+    return ("sha256", bytes.fromhex(sha)) if sha else None
+
+
+def _check_digest(data, digest, url):
+    if digest is None:
+        return
+    algo, want = digest
+    if hashlib.new(algo, data).digest() != want:
+        raise FetchError("무결성 불일치 (%s): %s — 레지스트리가 알려 준 해시와 받은 파일이 다름" % (algo, url))
+
+
+def _cache_dir(ecosystem, name, version):
+    """이름을 읽을 수 있게 줄이되 해시를 붙여, 다른 이름이 같은 폴더를 쓰지 않게 한다 (@a_b/c 와 @a/b_c)."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip(".") or "_"
+    key = "%s-%s" % (safe[:80], hashlib.sha256(name.encode("utf-8")).hexdigest()[:10])
+    return os.path.join(store.home(), "src", ecosystem.lower(), key, version)
 
 
 def package_source(ecosystem, name, version):
     """패키지 한 버전을 내려받아 풀고 (루트 경로, 건너뛴 항목) 을 돌려준다. 캐시함."""
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
-    dest = os.path.join(store.home(), "src", ecosystem.lower(), safe, version)
+    eco = ecosystem.lower()
+    if not (VER_RE.match(version) and (NAME_RE if eco in ("npm", "pypi") else MAVEN_RE).match(name)):
+        return _resolve(ecosystem, name, version)   # 형식 오류를 자세한 메시지로 낸다 (경로를 만들기 전에)
+    dest = _cache_dir(ecosystem, name, version)
     marker = dest + ".ok"
     if os.path.exists(marker):
         with open(marker, encoding="utf-8") as f:
             return _strip_single_root(dest), json.load(f)
-    url, kind = _resolve(ecosystem, name, version)
+    url, kind, digest = _resolve(ecosystem, name, version)
     data = http(url, accept="*/*")
+    _check_digest(data, digest, url)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     skipped = extract(data, dest, kind)
     with open(marker, "w", encoding="utf-8") as f:
@@ -250,9 +309,39 @@ REPO_RE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d+)?/[A-Za-z0-9._~/-]+$")
 REF_RE = re.compile(r"^[A-Za-z0-9._/+-]{1,200}$")
 
 
+_FILTER_OFF = {}
+
+
+def _git_env():
+    env = dict(os.environ)
+    env.update({"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_LFS_SKIP_SMUDGE": "1"})
+    return env
+
+
+def _filters_off():
+    """사용자 git 설정에 정의된 필터(git-lfs 등)를 모두 끄는 -c 인자.
+
+    받은 저장소의 .gitattributes 는 'filter=lfs' 처럼 사용자 전역 필터를 골라 부를 수 있다. git-lfs 라면
+    저장소의 .lfsconfig 에 적힌 서버로 요청이 나간다. 분석에는 저장된 내용 그대로면 충분하다."""
+    key = (os.environ.get("HOME"), os.environ.get("USERPROFILE"), os.environ.get("XDG_CONFIG_HOME"))
+    if key not in _FILTER_OFF:
+        p = subprocess.run(["git", "config", "--name-only", "--get-regexp", r"^filter\."], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_git_env())
+        names = sorted({k.split(".", 1)[1].rsplit(".", 1)[0]
+                        for k in p.stdout.decode("utf-8", "replace").split() if k.count(".") >= 2})
+        args = []
+        for n in names:
+            args += ["-c", "filter.%s.smudge=" % n, "-c", "filter.%s.process=" % n,
+                     "-c", "filter.%s.required=false" % n]
+        _FILTER_OFF[key] = args
+    return _FILTER_OFF[key]
+
+
 def git(args, cwd=None, timeout=600):
-    p = subprocess.run(["git", "-c", "core.quotepath=off", "-c", "protocol.file.allow=never"] + args, cwd=cwd,
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    # stdin 은 MCP 의 JSON-RPC 통로이므로 git 에 넘기지 않는다; 자격 증명 창도 띄우지 않는다
+    p = subprocess.run(["git", "-c", "core.quotepath=off", "-c", "protocol.file.allow=never"] + _filters_off() + args,
+                       cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       timeout=timeout, env=_git_env())
     if p.returncode != 0:
         raise FetchError("git %s: %s" % (args[0], p.stderr.decode("utf-8", "replace").strip()[-600:]))
     return p.stdout

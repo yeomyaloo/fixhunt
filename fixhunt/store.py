@@ -13,8 +13,10 @@ def home():
 
 
 def path(*parts):
+    # 기록에는 아직 제보하지 않은 불완전 패치가 들어갈 수 있다: 폴더 0700, 파일 0600 (POSIX)
     p = os.path.join(home(), *parts)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
+    os.makedirs(home(), mode=0o700, exist_ok=True)
+    os.makedirs(os.path.dirname(p), mode=0o700, exist_ok=True)
     return p
 
 
@@ -27,7 +29,8 @@ def check_id(i):
 def write_json(rel_parts, obj):
     p = path(*rel_parts)
     tmp = p + ".tmp"
-    with io.open(tmp, "w", encoding="utf-8") as f:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with io.open(fd, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
     os.replace(tmp, p)
     return p
